@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+
+# Hardhat output
+artifacts/
+cache/
+coverage/
+typechain-types/
+types/
+ignition/deployments/chain-31337/
+
+# Frontend build output
+frontend/dist/
+test-results/
+
+# Environment files and secrets
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# Logs
+*.log
+npm-debug.log*
+
+# Editors and operating systems
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Temporary files
+*.tmp
+*.swp
