@@ -4,9 +4,10 @@ pragma solidity ^0.8.31;
 /**
  * @title BlockVote
  * @notice Runs one administrator-managed election with exactly two candidates.
- * @dev All election data is stored on-chain. The contract deliberately has no
- *      reset or result-editing function, so an election cannot be restarted or
- *      its result changed after votes have been recorded.
+ * @dev All election data is stored on-chain. Every input and state check uses
+ *      require(condition, CustomError(...)) so failures revert with a clear reason.
+ *      The contract deliberately has no reset or result-editing function, so an
+ *      election cannot be restarted or its result changed after votes are recorded.
  */
 contract BlockVote {
     /**
@@ -158,9 +159,7 @@ contract BlockVote {
      * @notice Restricts a function to the administrator wallet.
      */
     modifier onlyAdministrator() {
-        if (msg.sender != administrator) {
-            revert Unauthorized(msg.sender);
-        }
+        require(msg.sender == administrator, Unauthorized(msg.sender));
         _;
     }
 
@@ -168,9 +167,7 @@ contract BlockVote {
      * @notice Restricts registration changes to the period before voting starts.
      */
     modifier beforeElectionStarts() {
-        if (electionStarted) {
-            revert ElectionAlreadyStarted();
-        }
+        require(!electionStarted, ElectionAlreadyStarted());
         _;
     }
 
@@ -181,12 +178,8 @@ contract BlockVote {
     modifier onlyRegisteredVoterWhoHasNotVoted() {
         Voter storage voter = voters[msg.sender];
 
-        if (!voter.isRegistered) {
-            revert VoterNotRegistered(msg.sender);
-        }
-        if (voter.hasVoted) {
-            revert VoterAlreadyVoted(msg.sender);
-        }
+        require(voter.isRegistered, VoterNotRegistered(msg.sender));
+        require(!voter.hasVoted, VoterAlreadyVoted(msg.sender));
         _;
     }
 
@@ -205,12 +198,11 @@ contract BlockVote {
     function registerVoter(
         address voterAddress
     ) external onlyAdministrator beforeElectionStarts {
-        if (voterAddress == address(0)) {
-            revert ZeroAddress();
-        }
-        if (voters[voterAddress].isRegistered) {
-            revert VoterAlreadyRegistered(voterAddress);
-        }
+        require(voterAddress != address(0), ZeroAddress());
+        require(
+            !voters[voterAddress].isRegistered,
+            VoterAlreadyRegistered(voterAddress)
+        );
 
         voters[voterAddress] = Voter({
             isRegistered: true,
@@ -231,17 +223,19 @@ contract BlockVote {
     function registerCandidate(
         string calldata name
     ) external onlyAdministrator beforeElectionStarts {
-        if (candidateCount == REQUIRED_CANDIDATE_COUNT) {
-            revert CandidateLimitReached();
-        }
+        require(
+            candidateCount < REQUIRED_CANDIDATE_COUNT,
+            CandidateLimitReached()
+        );
 
         string memory expectedName = candidateCount == 0
             ? FIRST_CANDIDATE_NAME
             : SECOND_CANDIDATE_NAME;
 
-        if (!_stringsEqual(name, expectedName)) {
-            revert InvalidCandidateName(name);
-        }
+        require(
+            _stringsEqual(name, expectedName),
+            InvalidCandidateName(name)
+        );
 
         uint256 candidateId = candidateCount + 1;
         candidates[candidateId] = Candidate({
@@ -262,15 +256,11 @@ contract BlockVote {
     function startElection(
         uint256 durationInSeconds
     ) external onlyAdministrator beforeElectionStarts {
-        if (candidateCount != REQUIRED_CANDIDATE_COUNT) {
-            revert CandidatesIncomplete(
-                candidateCount,
-                REQUIRED_CANDIDATE_COUNT
-            );
-        }
-        if (durationInSeconds == 0) {
-            revert InvalidDuration();
-        }
+        require(
+            candidateCount == REQUIRED_CANDIDATE_COUNT,
+            CandidatesIncomplete(candidateCount, REQUIRED_CANDIDATE_COUNT)
+        );
+        require(durationInSeconds > 0, InvalidDuration());
 
         electionStarted = true;
         votingStartTime = block.timestamp;
@@ -288,15 +278,15 @@ contract BlockVote {
     function vote(
         uint256 candidateId
     ) external onlyRegisteredVoterWhoHasNotVoted {
-        if (!electionStarted) {
-            revert ElectionNotStarted();
-        }
-        if (block.timestamp >= votingDeadline) {
-            revert ElectionEnded(votingDeadline);
-        }
-        if (candidateId == 0 || candidateId > candidateCount) {
-            revert InvalidCandidateId(candidateId);
-        }
+        require(electionStarted, ElectionNotStarted());
+        require(
+            block.timestamp < votingDeadline,
+            ElectionEnded(votingDeadline)
+        );
+        require(
+            candidateId >= 1 && candidateId <= candidateCount,
+            InvalidCandidateId(candidateId)
+        );
 
         Voter storage voter = voters[msg.sender];
         voter.hasVoted = true;
@@ -316,9 +306,10 @@ contract BlockVote {
     function getCandidate(
         uint256 candidateId
     ) external view returns (Candidate memory candidate) {
-        if (candidateId == 0 || candidateId > candidateCount) {
-            revert InvalidCandidateId(candidateId);
-        }
+        require(
+            candidateId >= 1 && candidateId <= candidateCount,
+            InvalidCandidateId(candidateId)
+        );
 
         return candidates[candidateId];
     }
@@ -382,12 +373,11 @@ contract BlockVote {
         view
         returns (bool isTie, uint256 winnerId, string memory result)
     {
-        if (!electionStarted) {
-            revert ElectionNotStarted();
-        }
-        if (block.timestamp < votingDeadline) {
-            revert ElectionStillActive(votingDeadline);
-        }
+        require(electionStarted, ElectionNotStarted());
+        require(
+            block.timestamp >= votingDeadline,
+            ElectionStillActive(votingDeadline)
+        );
 
         Candidate storage firstCandidate = candidates[1];
         Candidate storage secondCandidate = candidates[2];
